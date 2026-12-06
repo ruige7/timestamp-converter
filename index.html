@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Timestamp Converter — Unix time, human dates &amp; relative time</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --text:#e2e8f0; --muted:#94a3b8;
+          --accent:#38bdf8; --border:#334155; --ok:#4ade80; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+         background:var(--bg); color:var(--text); min-height:100vh;
+         display:flex; justify-content:center; padding:32px 16px; }
+  main { width:100%; max-width:640px; }
+  h1 { font-size:1.6rem; margin:0 0 4px; }
+  p.sub { color:var(--muted); margin:0 0 24px; }
+  .card { background:var(--card); border:1px solid var(--border);
+          border-radius:12px; padding:20px; margin-bottom:16px; }
+  .card h2 { font-size:1.05rem; margin:0 0 12px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  input[type=text], input[type=datetime-local] {
+    flex:1; min-width:180px; padding:10px 12px; border-radius:8px;
+    border:1px solid var(--border); background:var(--bg); color:var(--text);
+    font-size:1rem; font-family:ui-monospace,Menlo,monospace; }
+  button { padding:10px 16px; border-radius:8px; border:0; cursor:pointer;
+           background:var(--accent); color:#082f49; font-weight:600; font-size:.95rem; }
+  button.ghost { background:transparent; color:var(--accent);
+                 border:1px solid var(--accent); }
+  button:active { transform:translateY(1px); }
+  .big { font-family:ui-monospace,Menlo,monospace; font-size:1.9rem;
+         font-weight:700; letter-spacing:.5px; }
+  .unit { color:var(--muted); font-size:.85rem; }
+  table { width:100%; border-collapse:collapse; font-size:.95rem; }
+  td { padding:7px 4px; border-bottom:1px solid var(--border); vertical-align:top; }
+  td:first-child { color:var(--muted); width:130px; }
+  td:last-child { font-family:ui-monospace,Menlo,monospace; word-break:break-all; }
+  .rel { color:var(--ok); font-weight:600; }
+  .err { color:#f87171; margin-top:8px; min-height:1.2em; font-size:.9rem; }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  .chips button { padding:6px 12px; font-size:.85rem; }
+  .copied { color:var(--ok); font-size:.85rem; min-height:1.2em; }
+  footer { color:var(--muted); font-size:.85rem; text-align:center; margin-top:8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>⏱ Timestamp Converter</h1>
+  <p class="sub">Unix timestamps, human dates and relative time — no dependencies, works offline.</p>
+
+  <section class="card">
+    <h2>Current time</h2>
+    <div class="big"><span id="nowSec">–</span> <span class="unit">sec</span></div>
+    <div style="color:var(--muted);font-family:ui-monospace,Menlo,monospace;margin:4px 0 12px">
+      <span id="nowMs">–</span> <span class="unit">ms</span>
+    </div>
+    <div class="row">
+      <button onclick="copyText(nowSec.textContent,'nowCopied')">Copy seconds</button>
+      <button class="ghost" onclick="copyText(nowMs.textContent,'nowCopied')">Copy milliseconds</button>
+      <span class="copied" id="nowCopied"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Timestamp → date</h2>
+    <div class="row">
+      <input type="text" id="tsInput" placeholder="e.g. 1765010000 or 1765010000000" inputmode="numeric">
+      <button onclick="fromTimestamp()">Convert</button>
+    </div>
+    <div class="err" id="tsErr"></div>
+    <div id="tsResult" hidden>
+      <table>
+        <tr><td>Local time</td><td id="rLocal"></td></tr>
+        <tr><td>UTC</td><td id="rUtc"></td></tr>
+        <tr><td>ISO 8601</td><td id="rIso"></td></tr>
+        <tr><td>Relative</td><td class="rel" id="rRel"></td></tr>
+      </table>
+    </div>
+    <div class="chips">
+      <button class="ghost" onclick="fillTs('now')">Now</button>
+      <button class="ghost" onclick="fillTs('dayStart')">Start of today</button>
+      <button class="ghost" onclick="fillTs('weekAgo')">A week ago</button>
+      <button class="ghost" onclick="fillTs('y2k')">2000-01-01</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Date → timestamp</h2>
+    <div class="row">
+      <input type="datetime-local" id="dateInput" step="1">
+      <button onclick="fromDate()">Convert</button>
+    </div>
+    <div class="err" id="dateErr"></div>
+    <div id="dateResult" hidden>
+      <table>
+        <tr><td>Unix (seconds)</td><td id="dSec"></td></tr>
+        <tr><td>Unix (milliseconds)</td><td id="dMs"></td></tr>
+        <tr><td>UTC</td><td id="dUtc"></td></tr>
+        <tr><td>Relative</td><td class="rel" id="dRel"></td></tr>
+      </table>
+      <div class="row" style="margin-top:12px">
+        <button class="ghost" onclick="copyText(dSec.textContent,'dateCopied')">Copy seconds</button>
+        <span class="copied" id="dateCopied"></span>
+      </div>
+    </div>
+  </section>
+
+  <footer>All conversion happens in your browser. Nothing is uploaded.</footer>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const nowSec = $('nowSec'), nowMs = $('nowMs');
+
+function tick() {
+  const t = Date.now();
+  nowSec.textContent = Math.floor(t / 1000);
+  nowMs.textContent = t;
+}
+tick();
+setInterval(tick, 1000);
+
+function copyText(text, noteId) {
+  navigator.clipboard.writeText(text).then(() => {
+    const el = $(noteId);
+    el.textContent = 'Copied ✓';
+    setTimeout(() => el.textContent = '', 1500);
+  });
+}
+
+function fmtLocal(d) {
+  return d.toLocaleString(undefined, { dateStyle:'full', timeStyle:'medium' });
+}
+function fmtUtc(d) {
+  return d.toUTCString();
+}
+function relative(d) {
+  const diff = d.getTime() - Date.now();
+  const abs = Math.abs(diff);
+  const units = [[31557600000,'year'],[2592000000,'month'],[86400000,'day'],
+                 [3600000,'hour'],[60000,'minute'],[1000,'second']];
+  for (const [ms, name] of units) {
+    if (abs >= ms) {
+      const n = Math.round(abs / ms);
+      const label = n + ' ' + name + (n > 1 ? 's' : '');
+      return diff < 0 ? label + ' ago' : 'in ' + label;
+    }
+  }
+  return 'just now';
+}
+
+function fromTimestamp() {
+  const raw = $('tsInput').value.trim();
+  const err = $('tsErr'), out = $('tsResult');
+  const n = Number(raw);
+  if (!raw || !Number.isFinite(n)) { err.textContent = 'Enter a numeric timestamp.'; out.hidden = true; return; }
+  // Seconds are 10 digits today; anything clearly larger is milliseconds.
+  const ms = Math.abs(n) >= 1e12 ? n : n * 1000;
+  const d = new Date(ms);
+  if (isNaN(d)) { err.textContent = 'That timestamp is out of range.'; out.hidden = true; return; }
+  err.textContent = '';
+  $('rLocal').textContent = fmtLocal(d);
+  $('rUtc').textContent = fmtUtc(d);
+  $('rIso').textContent = d.toISOString();
+  $('rRel').textContent = relative(d);
+  out.hidden = false;
+}
+
+function fillTs(kind) {
+  const now = new Date();
+  if (kind === 'now') $('tsInput').value = Math.floor(Date.now() / 1000);
+  if (kind === 'dayStart') {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    $('tsInput').value = Math.floor(d.getTime() / 1000);
+  }
+  if (kind === 'weekAgo') $('tsInput').value = Math.floor(Date.now() / 1000) - 7 * 86400;
+  if (kind === 'y2k') $('tsInput').value = 946684800;
+  fromTimestamp();
+}
+
+function fromDate() {
+  const raw = $('dateInput').value;
+  const err = $('dateErr'), out = $('dateResult');
+  if (!raw) { err.textContent = 'Pick a date and time first.'; out.hidden = true; return; }
+  const d = new Date(raw);
+  if (isNaN(d)) { err.textContent = 'Could not parse that date.'; out.hidden = true; return; }
+  err.textContent = '';
+  $('dSec').textContent = Math.floor(d.getTime() / 1000);
+  $('dMs').textContent = d.getTime();
+  $('dUtc').textContent = fmtUtc(d);
+  $('dRel').textContent = relative(d);
+  out.hidden = false;
+}
+
+// Enter key converts in the timestamp box.
+$('tsInput').addEventListener('keydown', e => { if (e.key === 'Enter') fromTimestamp(); });
+</script>
+</body>
+</html>
